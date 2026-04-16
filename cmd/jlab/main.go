@@ -27,6 +27,7 @@ var cli struct {
 	Run  RunCmd  `cmd:"" default:"withargs" help:"Launch Jupyter Lab (default)."`
 	List ListCmd `cmd:"" help:"List running Jupyter Lab instances."`
 	Stop StopCmd `cmd:"" help:"Stop a running Jupyter Lab instance."`
+	Open OpenCmd `cmd:"" help:"Open an already-running Jupyter Lab instance."`
 }
 
 type RunCmd struct {
@@ -41,6 +42,10 @@ type ListCmd struct{}
 
 type StopCmd struct {
 	Name string `arg:"" optional:"" help:"Container name to stop. Defaults to the instance bound to the current directory."`
+}
+
+type OpenCmd struct {
+	Name string `arg:"" help:"Name of jlab instance"`
 }
 
 // ── Entry point ───────────────────────────────────────────────────────────────
@@ -148,6 +153,42 @@ func (l *ListCmd) Run() error {
 	fmt.Printf(row, strings.Repeat("-", nameW), strings.Repeat("-", addrW), strings.Repeat("-", dirW))
 	for _, ins := range instances {
 		fmt.Printf(row, ins.name, ins.addr, ins.dir)
+	}
+	return nil
+}
+
+func (o *OpenCmd) Run() error {
+	out, err := run("container", "list")
+	if err != nil {
+		return fmt.Errorf("listing containers: %w", err)
+	}
+	for i, line := range strings.Split(out, "\n") {
+		if i == 0 {
+			continue // header
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if strings.HasPrefix(fields[0], namePrefix) {
+			if o.Name == fields[0] {
+				return OpenName(o.Name)
+			}
+		}
+	}
+	return fmt.Errorf("no Jupyter Lab instance found with name %s", o.Name)
+
+}
+
+func OpenName(name string) error {
+	cdata, err := inspectContainer(name)
+	if err != nil {
+		return err
+	}
+	addr := cdata.addr
+	url := fmt.Sprintf("http://%s:8888/lab", addr)
+	if out, err := run("open", url); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not open browser: %v\n%s\n", err, out)
 	}
 	return nil
 }
